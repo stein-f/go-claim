@@ -1,4 +1,4 @@
-module github.com/steinfletcher/go-composable-claim
+module github.com/stein-f/go-claim
 
 go 1.24
 

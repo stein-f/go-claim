@@ -1,4 +1,4 @@
-// Command claim is the CLI for the go-composable-claim library. It
+// Command claim is the CLI for the go-claim library. It
 // reads claims from a CSV (one per row) and creates them on chain via
 // the ComposableClaim factory.
 //
@@ -25,7 +25,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/spf13/cobra"
-	"github.com/steinfletcher/go-composable-claim/claim"
+	"github.com/stein-f/go-claim/claim"
 )
 
 // rootFlags are CLI-global. Subcommands access via the singleton.
@@ -70,7 +70,7 @@ Typical flow:
   $ claim plan --csv prizes.csv                  # dry-run + cost report
   $ claim create --csv prizes.csv --ensure-optins  # opt-in then create
 
-CSV format: see go-composable-claim's README, or run --help on the
+CSV format: see go-claim's README, or run --help on the
 subcommands below.`
 
 func planCmd() *cobra.Command {

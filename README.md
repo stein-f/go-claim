@@ -1,4 +1,4 @@
-# go-composable-claim
+# go-claim
 
 Go library and CLI for creating Algorand [ComposableClaim] claims in
 bulk. Drop in a CSV of recipients and assets; the library handles
@@ -27,13 +27,13 @@ from a list of `ClaimSpec` to live on-chain claims with one call.
 ## Install
 
 ```bash
-go get github.com/steinfletcher/go-composable-claim/claim
+go get github.com/stein-f/go-claim/claim
 ```
 
 CLI:
 
 ```bash
-go install github.com/steinfletcher/go-composable-claim/cmd/claim@latest
+go install github.com/stein-f/go-claim/cmd/claim@latest
 ```
 
 ## Quick start (library)
@@ -48,7 +48,7 @@ import (
 
     "github.com/algorand/go-algorand-sdk/v2/crypto"
     "github.com/algorand/go-algorand-sdk/v2/mnemonic"
-    "github.com/steinfletcher/go-composable-claim/claim"
+    "github.com/stein-f/go-claim/claim"
 )
 
 func main() {
