@@ -1,0 +1,179 @@
+{
+  "name": "ClaimFactory",
+  "desc": "",
+  "methods": [
+    {
+      "name": "createApplication",
+      "desc": "createApplication seeds admin, fee_recipient, and claim_fee with\nsensible defaults: admin = fee_recipient = deployer, fee =\nDEFAULT_CLAIM_FEE. Admin and recipient can be rotated immediately\nafter deploy via setAdmin / setFeeRecipient; fee via setClaimFee.\nThe deployer key separately governs update() — see that method.",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "update",
+      "desc": "update permits the factory's deployer (globals.creatorAddress) to\npush a new approval / clear program via UpdateApplication.\nDeliberately gated to the deployer rather than the rotatable admin\n— separation of duties means a compromised admin key cannot push a\nmalicious upgrade. Child apps (ClaimLogic) remain immutable; an\nupgrade only affects new claims created after it lands.",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "noop",
+      "desc": "noop does nothing. Exists so callers can stack extra app-call txns\nin the same group as createClaim / claim / cancelClaim, lifting\nthe per-call foreign-reference cap (8) when a claim touches all 5\nasset slots plus accounts (creator, claimee). Each extra noop call\nadds another 8 refs to the group's pooled budget. Permissionless;\nonly side effect is the fee.",
+      "args": [],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setAdmin",
+      "desc": "setAdmin rotates the admin slot. The current admin must call;\nzero address is rejected to prevent a lockout where no live key\ncan manage the surface.",
+      "args": [
+        {
+          "name": "newAdmin",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setFeeRecipient",
+      "desc": "setFeeRecipient rotates the destination for withdrawFees sweeps.\nSame admin guard as setAdmin; same zero-address lockout guard.",
+      "args": [
+        {
+          "name": "newRecipient",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "setClaimFee",
+      "desc": "setClaimFee changes the platform fee charged at create time. Capped\nat MAX_CLAIM_FEE so a hijacked admin can't lock the surface by\npricing creation out of reach. Setting to 0 disables the fee\n(legal and reversible).",
+      "args": [
+        {
+          "name": "newFee",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "withdrawFees",
+      "desc": "withdrawFees sweeps  µAlgo of accumulated platform fees\nfrom the factory's free balance to the fee_recipient. The MBR\nguard rejects any withdrawal that would breach the factory's own\nMBR — which includes the per-asset opt-in MBRs + state boxes — so\na malicious admin cannot strand the assets escrowed for live\nclaims.",
+      "args": [
+        {
+          "name": "amount",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "optin",
+      "desc": "optin opts the factory into an asset that will be claim-bundled.\nMust be called once per asset before any createClaim references it.\n\n\n is the account whose funds back the pmt and who receives\nthe refund on closeOptin. Separating it from \nlets a sponsor (e.g. a paymaster) call optin on behalf of a creator\nwhile the creator remains the recorded payer.",
+      "args": [
+        {
+          "name": "pmt",
+          "type": "pay"
+        },
+        {
+          "name": "paidBy",
+          "type": "address"
+        },
+        {
+          "name": "asset",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "closeOptin",
+      "desc": "closeOptin tears down the factory's opt-in for an asset when no\nactive claims reference it (claimCount == 0). Permissionless —\nthe refund always goes to the recorded payer, never to the caller.",
+      "args": [
+        {
+          "name": "asset",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "createClaim",
+      "desc": "createClaim spawns a new ClaimLogic child app and seals its terms\nin a single atomic group:\n  [axfer_0..4? → factory, pmt → factory, this appCall]\n\n\npmt covers claim_fee + claimLockedAmount() + childAccountFunding(N)\n+ algoAmount (platform fee + factory schema MBR + child funding\nsized to N populated slots + the escrowed ALGO bundle amount).\n\n\nAsset axfers transfer the creator's bundle to the factory; the\nfactory then forwards them to the freshly-created child via inner\ntxns. The forward-walk pattern (start at groupIndex − 1 −\nnftAxferCount, advance per populated slot) mirrors composable-swap\n/ composable-auction.\n\n\nArgs: 6 + selector = 7 ApplicationArgs thanks to the packed slots\nencoding — leaves ~9 arg slots of headroom for future fields.",
+      "args": [
+        {
+          "name": "pmt",
+          "type": "pay"
+        },
+        {
+          "name": "claimee",
+          "type": "address"
+        },
+        {
+          "name": "creatorFee",
+          "type": "uint64"
+        },
+        {
+          "name": "deadline",
+          "type": "uint64"
+        },
+        {
+          "name": "slots",
+          "type": "(uint64,uint64)[5]"
+        },
+        {
+          "name": "algoAmount",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "claim",
+      "desc": "claim is the claimee's one-shot redemption path. Group layout:\n  [pmt → creator (amount = creator_fee), this appCall]\n\n\nThe pmt slot is always required (the ABI demands it) but its\namount is , which is 0 for free claims. A 0-amount\npmt to creator is a valid Algorand txn and costs only the txn fee.\n\n\nAllowed at any time regardless of deadline — the deadline only\nbinds the creator's cancel path, never the claimee's redemption.",
+      "args": [
+        {
+          "name": "pmt",
+          "type": "pay"
+        },
+        {
+          "name": "claimAppId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "cancelClaim",
+      "desc": "cancelClaim is the creator's pull-back path. Open-ended (deadline\n== 0) creators can cancel any time; committed (deadline  0)\ncreators are locked out until . The\nplatform fee is sunk — never refunded on cancel — so create-cancel\nspam still costs the creator something.",
+      "args": [
+        {
+          "name": "claimAppId",
+          "type": "uint64"
+        }
+      ],
+      "returns": {
+        "type": "void"
+      }
+    }
+  ]
+}
