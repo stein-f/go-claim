@@ -1,4 +1,4 @@
-# go-composable-claim
+# go-claim
 
 Go library and CLI for creating Algorand [ComposableClaim] claims in
 bulk. Drop in a CSV of recipients and assets; the library handles
