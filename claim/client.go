@@ -30,12 +30,19 @@
 // for the contract's 5-slot loops and 10 pairwise duplicate-id checks.
 // The library handles all of this; callers only supply ClaimSpecs.
 //
+// # Factory deployment
+//
+// The library does not ship a shared, hosted factory. Deploy your own
+// with DeployFactory (or the CLI's `deploy` command), then pass its app
+// id to WithFactoryAppID. The deployer becomes the factory's admin,
+// fee_recipient, and update authority.
+//
 // # Compatibility
 //
 // Targets the post-audit (2026-05-21) ClaimFactory contract: variable
 // child funding sized to populated slots + strict group-position assert
-// on the appCall. Embedded ARC-32 / ARC-4 specs match the redeployed
-// mainnet factory at app id 3567433831.
+// on the appCall. The embedded ARC-32 / ARC-4 specs are what DeployFactory
+// compiles and what the ABI calls are built against.
 package claim
 
 import (
@@ -59,28 +66,25 @@ type Network struct {
 	FactoryAppID uint64
 }
 
-// Mainnet is the canonical mainnet deployment of the ComposableClaim
-// factory (post-audit redeploy, 2026-05-21). Replace via Option or
-// WithFactoryAppID when targeting a private deployment.
+// Mainnet points at a public mainnet algod endpoint. It ships without a
+// FactoryAppID: there is no library-provided factory. Deploy your own
+// with DeployFactory and set FactoryAppID via WithFactoryAppID.
 var Mainnet = Network{
-	AlgodURL:     "https://mainnet-api.algonode.cloud",
-	FactoryAppID: 3567433831,
+	AlgodURL: "https://mainnet-api.algonode.cloud",
 }
 
-// Testnet is a placeholder; no canonical testnet deployment exists at
-// time of writing. Set FactoryAppID via WithFactoryAppID to use a
-// caller-managed testnet factory.
+// Testnet points at a public testnet algod endpoint. Set FactoryAppID via
+// WithFactoryAppID to use a factory you deployed with DeployFactory.
 var Testnet = Network{
 	AlgodURL: "https://testnet-api.algonode.cloud",
 }
 
-// Localnet points at the default algokit localnet endpoint. Caller must
-// set FactoryAppID via WithFactoryAppID after deploying the contract
-// locally (e.g. via `npm run deploy` in composable-claim).
+// Localnet points at the default algokit localnet endpoint. Set
+// FactoryAppID via WithFactoryAppID after deploying a factory locally
+// (DeployFactory works against localnet too).
 var Localnet = Network{
-	AlgodURL:     "http://localhost:4001",
-	AlgodToken:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-	FactoryAppID: 0,
+	AlgodURL:   "http://localhost:4001",
+	AlgodToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 }
 
 // Client is the top-level handle. Construct via New.

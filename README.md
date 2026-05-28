@@ -36,6 +36,58 @@ CLI:
 go install github.com/stein-f/go-claim/cmd/claim@latest
 ```
 
+## Deploy your own factory
+
+There is no shared, library-hosted factory. You deploy your own once, and
+every claim you create runs through it. The deploying account becomes the
+factory's admin, fee recipient, and update authority; the platform claim
+fee is seeded to its default (0.2 ALGO) and is yours to keep or zero out
+via `setClaimFee`.
+
+```go
+dep, err := claim.DeployFactory(context.Background(),
+    claim.WithNetwork(claim.Testnet),
+    claim.WithCreator(acct),
+)
+if err != nil {
+    log.Fatal(err)
+}
+log.Printf("factory app id: %d", dep.FactoryAppID)
+```
+
+CLI:
+
+```bash
+claim deploy --network testnet
+# → prints the new app id; pass it to every later command via --factory-app-id
+```
+
+The algod node you target must expose `/v2/teal/compile` (the public
+algonode endpoints do). Keep the printed app id — it's the input to
+`WithFactoryAppID` everywhere below.
+
+### Managing your factory
+
+As the deploying account (the factory admin) you can rotate the fee, the
+fee recipient, and the admin key at any time — from the library:
+
+```go
+cli.SetClaimFee(ctx, 500_000)          // 0.5 ALGO per claim (0 = free)
+cli.SetFeeRecipient(ctx, "TREASURY...")
+cli.SetAdmin(ctx, "NEW_ADMIN...")      // hands off admin rights
+```
+
+or the CLI:
+
+```bash
+claim --factory-app-id <id> set-fee --fee 500000
+claim --factory-app-id <id> set-fee-recipient --address TREASURY...
+claim --factory-app-id <id> set-admin --address NEW_ADMIN...
+```
+
+These calls revert unless `CLAIM_MNEMONIC` holds the factory's current
+admin key. After `set-admin` the old key can no longer manage the factory.
+
 ## Quick start (library)
 
 ```go
@@ -57,6 +109,7 @@ func main() {
 
     cli, err := claim.New(
         claim.WithNetwork(claim.Mainnet),
+        claim.WithFactoryAppID(yourFactoryAppID), // from claim.DeployFactory
         claim.WithCreator(acct),
     )
     if err != nil {
@@ -100,11 +153,14 @@ func main() {
 ```bash
 export CLAIM_MNEMONIC="twenty five word algorand mnemonic ..."
 
+# One-time: deploy a factory you own. Prints an app id.
+claim deploy --network mainnet
+
 # Dry-run: validate + estimate cost; reports any rows that would revert.
-claim plan --csv prizes.csv
+claim --factory-app-id <id> plan --csv prizes.csv
 
 # Create claims, opting the factory into any new assets first.
-claim create --csv prizes.csv --ensure-optins
+claim --factory-app-id <id> create --csv prizes.csv --ensure-optins
 ```
 
 ## CSV format
@@ -191,10 +247,13 @@ surfaces locally first.
 Targets the **post-audit (2026-05-21)** ClaimFactory contract — the
 deployment with variable-sized child funding (so creators don't overpay
 MBR for empty slots) and the strict group-position assert on
-`createClaim`'s appCall.
+`createClaim`'s appCall. The embedded ARC-32 / ARC-4 specs are what
+`DeployFactory` compiles and what the ABI calls are built against.
 
-`claim.Mainnet` is pinned to factory app id `3567433831`. For testnet
-or private deployments use `WithFactoryAppID` to override.
+The library ships no canonical factory app id. `claim.Mainnet`,
+`claim.Testnet`, and `claim.Localnet` carry only algod endpoints; set the
+factory via `WithFactoryAppID` (or `--factory-app-id`) using the app id
+`DeployFactory` returns.
 
 ## Testing
 

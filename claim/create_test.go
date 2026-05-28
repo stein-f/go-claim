@@ -108,7 +108,7 @@ func TestPlanCost_TotalSumsFields(t *testing.T) {
 func TestLoadMethod_KnownMethods(t *testing.T) {
 	// Smoke check that the embedded ARC4 spec parses and the methods
 	// the library calls actually exist with the expected signatures.
-	for _, name := range []string{"optin", "closeOptin", "createClaim", "claim", "cancelClaim", "noop", "setClaimFee", "withdrawFees"} {
+	for _, name := range []string{"createApplication", "optin", "closeOptin", "createClaim", "claim", "cancelClaim", "noop", "setClaimFee", "setFeeRecipient", "setAdmin", "withdrawFees"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadMethod(name); err != nil {
 				t.Fatalf("loadMethod(%q): %v", name, err)

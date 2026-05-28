@@ -47,9 +47,10 @@ func main() {
 	root.PersistentFlags().StringVar(&flags.network, "network", "mainnet", "Network preset: mainnet, testnet, localnet")
 	root.PersistentFlags().StringVar(&flags.algodURL, "algod-url", "", "Override algod URL")
 	root.PersistentFlags().StringVar(&flags.algodToken, "algod-token", "", "Algod API token (some nodes require)")
-	root.PersistentFlags().Uint64Var(&flags.factoryAppID, "factory-app-id", 0, "Override factory app id (required for testnet/localnet)")
+	root.PersistentFlags().Uint64Var(&flags.factoryAppID, "factory-app-id", 0, "Factory app id (required; deploy your own with `claim deploy`)")
 
-	root.AddCommand(planCmd(), createCmd(), optinCmd(), closeOptinCmd())
+	root.AddCommand(deployCmd(), planCmd(), createCmd(), optinCmd(), closeOptinCmd(),
+		setFeeCmd(), setFeeRecipientCmd(), setAdminCmd())
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -64,14 +65,66 @@ into assets and create per-recipient claims, reading inputs from a
 CSV. All txns are signed locally from the mnemonic supplied via the
 CLAIM_MNEMONIC environment variable.
 
+There is no shared factory: deploy your own once, then pass its app id
+to every command via --factory-app-id.
+
 Typical flow:
 
   $ export CLAIM_MNEMONIC="word word word ..."
-  $ claim plan --csv prizes.csv                  # dry-run + cost report
-  $ claim create --csv prizes.csv --ensure-optins  # opt-in then create
+  $ claim deploy --network testnet                 # one-time: mint your factory
+  $ claim --factory-app-id <id> plan --csv prizes.csv                  # dry-run + cost report
+  $ claim --factory-app-id <id> create --csv prizes.csv --ensure-optins  # opt-in then create
 
 CSV format: see go-claim's README, or run --help on the
 subcommands below.`
+
+func deployCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "deploy",
+		Short: "Deploy a fresh ClaimFactory you own and print its app id",
+		Long: `deploy compiles the embedded ClaimFactory contract and creates a new
+instance on the selected network. The deploying account (from
+CLAIM_MNEMONIC) becomes the factory's admin, fee recipient, and update
+authority; the platform claim fee is seeded to its default.
+
+The selected algod node must expose /v2/teal/compile.
+
+Feed the printed app id back via --factory-app-id on every subsequent
+command.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			acct, err := loadCreator()
+			if err != nil {
+				return err
+			}
+			net, err := resolveNetwork()
+			if err != nil {
+				return err
+			}
+			if !yes {
+				fmt.Printf("Deploy a new ClaimFactory to %s as %s? [y/N] ", flags.network, acct.Address)
+				var resp string
+				fmt.Scanln(&resp)
+				if !strings.EqualFold(resp, "y") {
+					return errors.New("aborted")
+				}
+			}
+			res, err := claim.DeployFactory(cmd.Context(),
+				claim.WithNetwork(net),
+				claim.WithCreator(acct),
+			)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Deployed ClaimFactory.\n  app id:   %d\n  address:  %s\n  txid:     %s\n  round:    %d\n",
+				res.FactoryAppID, res.FactoryAddress, res.TxID, res.ConfirmedRound)
+			fmt.Printf("\nUse it: claim --factory-app-id %d <command>\n", res.FactoryAppID)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "Skip the confirmation prompt")
+	return cmd
+}
 
 func planCmd() *cobra.Command {
 	var csvPath string
@@ -214,20 +267,104 @@ func closeOptinCmd() *cobra.Command {
 	return cmd
 }
 
-func buildClient(_ context.Context) (*claim.Client, error) {
+func setFeeCmd() *cobra.Command {
+	var fee uint64
+	cmd := &cobra.Command{
+		Use:   "set-fee",
+		Short: "Set the factory's platform claim fee (admin only)",
+		Long: `set-fee updates the µALGO every createClaim must pay on top of MBR.
+Admin only: CLAIM_MNEMONIC must hold the factory's current admin key.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cli, err := buildClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			txid, err := cli.SetClaimFee(cmd.Context(), fee)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Claim fee set to %d µALGO. txid=%s\n", fee, txid)
+			return nil
+		},
+	}
+	cmd.Flags().Uint64Var(&fee, "fee", 0, "New claim fee in µALGO (required; 0 = free)")
+	_ = cmd.MarkFlagRequired("fee")
+	return cmd
+}
+
+func setFeeRecipientCmd() *cobra.Command {
+	var address string
+	cmd := &cobra.Command{
+		Use:   "set-fee-recipient",
+		Short: "Set the account that collects platform fees (admin only)",
+		Long: `set-fee-recipient updates the account that receives platform fees and
+withdrawn balances. Admin only: CLAIM_MNEMONIC must hold the factory's
+current admin key.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cli, err := buildClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			txid, err := cli.SetFeeRecipient(cmd.Context(), address)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Fee recipient set to %s. txid=%s\n", address, txid)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&address, "address", "", "New fee recipient address (required)")
+	_ = cmd.MarkFlagRequired("address")
+	return cmd
+}
+
+func setAdminCmd() *cobra.Command {
+	var address string
+	cmd := &cobra.Command{
+		Use:   "set-admin",
+		Short: "Transfer factory admin rights to a new account (admin only)",
+		Long: `set-admin rotates the factory's admin key. Admin only: CLAIM_MNEMONIC
+must hold the current admin key. After this succeeds the old key can no
+longer call the set-* commands — make sure you control the new address.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cli, err := buildClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			txid, err := cli.SetAdmin(cmd.Context(), address)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Admin transferred to %s. txid=%s\n", address, txid)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&address, "address", "", "New admin address (required)")
+	_ = cmd.MarkFlagRequired("address")
+	return cmd
+}
+
+// loadCreator derives the signing account from the CLAIM_MNEMONIC env var.
+func loadCreator() (crypto.Account, error) {
 	mnemo := os.Getenv("CLAIM_MNEMONIC")
 	if mnemo == "" {
-		return nil, errors.New("CLAIM_MNEMONIC env var is required (25 words)")
+		return crypto.Account{}, errors.New("CLAIM_MNEMONIC env var is required (25 words)")
 	}
 	sk, err := mnemonic.ToPrivateKey(mnemo)
 	if err != nil {
-		return nil, fmt.Errorf("parse mnemonic: %w", err)
+		return crypto.Account{}, fmt.Errorf("parse mnemonic: %w", err)
 	}
 	acct, err := crypto.AccountFromPrivateKey(sk)
 	if err != nil {
-		return nil, fmt.Errorf("derive account: %w", err)
+		return crypto.Account{}, fmt.Errorf("derive account: %w", err)
 	}
+	return acct, nil
+}
 
+// resolveNetwork applies the --network preset plus any algod/factory
+// overrides. Does not require a factory app id — deploy uses this before
+// one exists.
+func resolveNetwork() (claim.Network, error) {
 	var net claim.Network
 	switch strings.ToLower(flags.network) {
 	case "mainnet":
@@ -237,7 +374,7 @@ func buildClient(_ context.Context) (*claim.Client, error) {
 	case "localnet":
 		net = claim.Localnet
 	default:
-		return nil, fmt.Errorf("unknown network %q (mainnet/testnet/localnet)", flags.network)
+		return claim.Network{}, fmt.Errorf("unknown network %q (mainnet/testnet/localnet)", flags.network)
 	}
 	if flags.algodURL != "" {
 		net.AlgodURL = flags.algodURL
@@ -248,7 +385,18 @@ func buildClient(_ context.Context) (*claim.Client, error) {
 	if flags.factoryAppID != 0 {
 		net.FactoryAppID = flags.factoryAppID
 	}
+	return net, nil
+}
 
+func buildClient(_ context.Context) (*claim.Client, error) {
+	acct, err := loadCreator()
+	if err != nil {
+		return nil, err
+	}
+	net, err := resolveNetwork()
+	if err != nil {
+		return nil, err
+	}
 	return claim.New(
 		claim.WithNetwork(net),
 		claim.WithCreator(acct),
